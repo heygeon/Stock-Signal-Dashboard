@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OptionsOverlay, type OptionsPanelState } from "@/components/options-overlay"
 import { BUNDLED_QUOTES } from "@/lib/bundled"
+import { DEFAULT_CHANDELIER_PARAMS, generateChandelierSignals } from "@/lib/chandelier"
 import { DEFAULT_DONCHIAN_PARAMS, generateDonchianSignals } from "@/lib/donchian"
 import { formatChange, formatDate, formatPct, formatPrice } from "@/lib/format"
 import {
@@ -27,6 +28,7 @@ import { DEFAULT_SWEEP_PARAMS, generateSweepSignals } from "@/lib/sweep"
 import { normalizeSymbol } from "@/lib/symbols"
 import {
   STRATEGY_LABEL,
+  type ChandelierParams,
   type DonchianParams,
   type Quote,
   type RangeMode,
@@ -93,6 +95,14 @@ function sanitizeRsi(current: RsiParams, patch: Partial<RsiParams>): RsiParams {
   return next
 }
 
+function sanitizeChandelier(current: ChandelierParams, patch: Partial<ChandelierParams>): ChandelierParams {
+  const next: ChandelierParams = { ...current, ...patch }
+  next.breakoutLookback = clamp(Math.round(next.breakoutLookback), 2, 120)
+  next.atrPeriod = clamp(Math.round(next.atrPeriod), 2, 50)
+  next.stopMultiplier = clamp(Math.round(next.stopMultiplier * 10) / 10, 0.5, 6)
+  return next
+}
+
 function levelsCaption(
   trade: Trade,
   currency: string,
@@ -103,6 +113,11 @@ function levelsCaption(
   const which = selected ? `Trade ${trade.id}` : isOpen ? "Open position" : "Most recent trade"
   const entered = `entered ${formatDate(trade.entryDate)} at ${formatPrice(trade.entryPrice, currency)}`
   const band = `stop ${formatPrice(trade.stop, currency)} · target ${formatPrice(trade.target, currency)}`
+  if (strategy === "chandelier") {
+    const broke = trade.channelLevel == null ? "" : ` · broke ${formatPrice(trade.channelLevel, currency)}`
+    const peak = trade.highestHigh == null ? "" : ` · peak ${formatPrice(trade.highestHigh, currency)}`
+    return `${which} · Long · ${entered}${broke}${peak} · trailing stop ${formatPrice(trade.stop, currency)} · entry ATR ${formatPrice(trade.atrAtEntry, currency)}`
+  }
   if (strategy === "sweep") {
     const side = trade.direction === "short" ? "Short" : "Long"
     const swept = trade.sweptLevel == null ? "—" : formatPrice(trade.sweptLevel, currency)
@@ -122,6 +137,7 @@ function levelsCaption(
 }
 
 function emptyLevels(strategy: StrategyId): string {
+  if (strategy === "chandelier") return "No Chandelier breakout in this window, so there is no trailing stop to draw."
   if (strategy === "sweep") return "No sweep in this window, so there is no swept level, stop, or target to draw."
   if (strategy === "donchian") return "No breakout in this window, so there is no stop or target to draw."
   if (strategy === "rsi") return "No RSI reclaim in this window, so there is no stop or target to draw."
@@ -129,6 +145,15 @@ function emptyLevels(strategy: StrategyId): string {
 }
 
 function BookFootnote({ strategy }: { strategy: StrategyId }) {
+  if (strategy === "chandelier") {
+    return (
+      <>
+        Le Beau’s Chandelier Exit signals on the daily close and fills on the next session’s open. The trailing stop
+        equals the highest high since entry minus the ATR multiple and only moves up. A wick through the stop leaves the
+        trade open until a close finishes below it. Prices come from{" "}
+      </>
+    )
+  }
   if (strategy === "sweep") {
     return (
       <>
@@ -203,6 +228,7 @@ export function Dashboard() {
   const [sweepParams, setSweepParams] = useState<SweepParams>(DEFAULT_SWEEP_PARAMS)
   const [donchianParams, setDonchianParams] = useState<DonchianParams>(DEFAULT_DONCHIAN_PARAMS)
   const [rsiParams, setRsiParams] = useState<RsiParams>(DEFAULT_RSI_PARAMS)
+  const [chandelierParams, setChandelierParams] = useState<ChandelierParams>(DEFAULT_CHANDELIER_PARAMS)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [rangeMode, setRangeMode] = useState<RangeMode>("recent")
   const [options, setOptions] = useState<OptionsLoad>({ status: "loading" })
@@ -305,8 +331,9 @@ export function Dashboard() {
     if (strategy === "sweep") return generateSweepSignals(quote.bars, sweepParams)
     if (strategy === "donchian") return generateDonchianSignals(quote.bars, donchianParams)
     if (strategy === "rsi") return generateRsiSignals(quote.bars, rsiParams)
+    if (strategy === "chandelier") return generateChandelierSignals(quote.bars, chandelierParams)
     return generateSignals(quote.bars, emaParams)
-  }, [quote, strategy, emaParams, sweepParams, donchianParams, rsiParams])
+  }, [quote, strategy, emaParams, sweepParams, donchianParams, rsiParams, chandelierParams])
 
   // Confirm/veto lives outside the four strategy engines. A null reading
   // (Hong Kong, a failed chain, a chain that has not loaded, or a chain with
@@ -370,6 +397,7 @@ export function Dashboard() {
       rsiPeriod: rsiParams.period,
       rsiOversold: rsiParams.oversold,
       rsiOverbought: rsiParams.overbought,
+      breakoutLookback: chandelierParams.breakoutLookback,
       rangeMode,
       focus: rangeMode === "trade" ? picked : null,
       strategy,
@@ -385,6 +413,7 @@ export function Dashboard() {
     rsiParams.period,
     rsiParams.oversold,
     rsiParams.overbought,
+    chandelierParams.breakoutLookback,
     rangeMode,
   ])
 
@@ -435,6 +464,12 @@ export function Dashboard() {
     setRangeMode("recent")
   }
 
+  function updateChandelierParams(patch: Partial<ChandelierParams>) {
+    setChandelierParams((current) => sanitizeChandelier(current, patch))
+    setSelectedId(null)
+    setRangeMode("recent")
+  }
+
   function updateOverlay(patch: Partial<OptionsOverlayParams>) {
     setOverlayParams((current) => sanitizeOverlay(current, patch))
   }
@@ -443,6 +478,7 @@ export function Dashboard() {
     if (strategy === "sweep") setSweepParams(DEFAULT_SWEEP_PARAMS)
     else if (strategy === "donchian") setDonchianParams(DEFAULT_DONCHIAN_PARAMS)
     else if (strategy === "rsi") setRsiParams(DEFAULT_RSI_PARAMS)
+    else if (strategy === "chandelier") setChandelierParams(DEFAULT_CHANDELIER_PARAMS)
     else setEmaParams(DEFAULT_PARAMS)
     setSelectedId(null)
     setRangeMode("recent")
@@ -462,6 +498,7 @@ export function Dashboard() {
   const donchianWarmup =
     Math.max(donchianParams.channelLookback, donchianParams.volumePeriod, donchianParams.atrPeriod - 1) + 1
   const rsiWarmup = rsiParams.period + 2
+  const chandelierWarmup = Math.max(chandelierParams.breakoutLookback, chandelierParams.atrPeriod - 1) + 2
   const historyShort =
     showingQuote && strategy === "ema" && quote.bars.length < emaParams.slowPeriod + 2
       ? `The slow EMA needs ${emaParams.slowPeriod} sessions. This history has ${quote.bars.length}.`
@@ -471,7 +508,9 @@ export function Dashboard() {
           ? `The Donchian breakout needs ${donchianWarmup} sessions. This history has ${quote.bars.length}.`
           : showingQuote && strategy === "rsi" && quote.bars.length < rsiWarmup
             ? `RSI(${rsiParams.period}) needs ${rsiWarmup} sessions before a reclaim can print. This history has ${quote.bars.length}.`
-            : null
+            : showingQuote && strategy === "chandelier" && quote.bars.length < chandelierWarmup
+              ? `Chandelier exit needs ${chandelierWarmup} sessions before a next-open breakout can print. This history has ${quote.bars.length}.`
+              : null
   const book = bookState(showingQuote ? summary : null)
 
   return (
@@ -486,8 +525,8 @@ export function Dashboard() {
             </div>
             <p className="mt-2 max-w-xl text-sm text-muted-foreground">
               Daily signals for US and Hong Kong names. Compare the 20/50 EMA cross, a volume-confirmed sweep, a
-              Donchian breakout, and an RSI reclaim on the same symbol. A US volume-versus-open-interest overlay can
-              confirm or block a new entry. It is not a separate book.
+              Donchian breakout, an RSI reclaim, and Le Beau’s Chandelier Exit on the same symbol. A US
+              volume-versus-open-interest overlay can confirm or block a new entry. It is not a separate book.
             </p>
           </div>
           <p className="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">No broker · no fills</p>
@@ -505,6 +544,7 @@ export function Dashboard() {
             sweepParams={sweepParams}
             donchianParams={donchianParams}
             rsiParams={rsiParams}
+            chandelierParams={chandelierParams}
             summary={showingQuote ? summary : null}
             currency={quote?.currency ?? "USD"}
             notice={showingQuote ? result?.error ?? null : null}
@@ -516,6 +556,7 @@ export function Dashboard() {
             onSweepParams={updateSweepParams}
             onDonchianParams={updateDonchianParams}
             onRsiParams={updateRsiParams}
+            onChandelierParams={updateChandelierParams}
             onReset={resetParams}
           />
         </aside>

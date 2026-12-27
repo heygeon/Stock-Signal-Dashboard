@@ -19,13 +19,14 @@ export type Quote = {
   bars: Bar[]
 }
 
-export type StrategyId = "ema" | "sweep" | "donchian" | "rsi"
+export type StrategyId = "ema" | "sweep" | "donchian" | "rsi" | "chandelier"
 
 export const STRATEGY_LABEL: Record<StrategyId, string> = {
   ema: "20/50 EMA",
   sweep: "Volume sweep",
   donchian: "Donchian",
   rsi: "RSI reclaim",
+  chandelier: "Chandelier exit",
 }
 
 export type StrategyParams = {
@@ -61,6 +62,12 @@ export type RsiParams = {
   stopOffset: number
 }
 
+export type ChandelierParams = {
+  breakoutLookback: number
+  atrPeriod: number
+  stopMultiplier: number
+}
+
 export type ExitReason = "ema_cross" | "stop" | "take_profit"
 
 export type EnrichedBar = Bar & {
@@ -73,6 +80,8 @@ export type EnrichedBar = Bar & {
   channelLow?: number | null
   /** Wilder RSI of this close. Set by the RSI strategy only. */
   rsi?: number | null
+  /** Trailing Chandelier Exit stop active on this bar. Set by the Chandelier strategy only. */
+  chandelierStop?: number | null
 }
 
 export type TradeDirection = "long" | "short"
@@ -87,6 +96,7 @@ export type Trade = {
   entryPrice: number
   atrAtEntry: number
   stop: number
+  /** Fixed take-profit price. NaN for trailing-stop strategies with no target (e.g. Chandelier exit). */
   target: number
   exitIndex: number | null
   exitDate: string | null
@@ -96,10 +106,12 @@ export type Trade = {
   direction?: TradeDirection
   /** Level that was swept and reclaimed. Absent on EMA trades. */
   sweptLevel?: number | null
-  /** Prior channel extreme the Donchian close broke. Absent on other strategies. */
+  /** Prior channel extreme the close broke. Absent on other strategies. */
   channelLevel?: number | null
   /** Signal-bar wick the RSI stop sits beyond. Absent on other strategies. */
   wickLevel?: number | null
+  /** Peak high since entry used to anchor the Chandelier trailing stop. */
+  highestHigh?: number | null
 }
 
 export type SignalMarker = {

@@ -106,6 +106,21 @@ Long and short, daily bars, same rules for US and Hong Kong names. Volume is not
 
 The chart marks **Buy** and **Sell**, and a short exit as **Cover**. The stop and target are the open trade, the trade you select, or the most recent trade when the book is flat. A long wins when the exit close is above the entry. A short wins when the exit close is below the entry.
 
+## Chandelier exit (Le Beau)
+
+Long-only trend-following strategy, daily bars, same rules for US and Hong Kong names. Unlike the other books, signals are evaluated on the close and filled on the **next session’s open**, with no fixed take-profit target. Defaults:
+
+| Control | Default | Slider |
+| --- | --- | --- |
+| Breakout lookback | 22 | 2–120 |
+| ATR period | 22 | 2–50 |
+| Stop × ATR | 3 | 0.5–6 |
+
+1. **Entry.** While flat, when the close finishes strictly above the prior 22-session high (current bar excluded) and Wilder ATR(22) is positive, buy at the next session’s open.
+2. **Trailing stop.** Track the highest high since entry. Set the candidate stop at `highestHigh − 3 × ATR`.
+3. **Ratchet up only.** Each session while long, set `stop = max(previousStop, highestHigh − 3 × ATR)`. The stop never moves down.
+4. **Exit.** When the close finishes strictly below the active chandelier stop, sell at the next session’s open. A wick through the stop leaves the trade open.
+
 ## Volume versus open interest
 
 This is not a fifth strategy and not an options book. The 20/50 EMA, volume sweep, Donchian, and RSI rules above are unchanged, including their stops and targets. The overlay reads today’s US options chain only: a current Yahoo snapshot of volume, open interest, strike, expiry, and call or put. Implied volatility is shown when Yahoo sends it. This is a volume-versus-open-interest test. It is not an unusual-flow test, and it does not use a 5× 20-session average.
