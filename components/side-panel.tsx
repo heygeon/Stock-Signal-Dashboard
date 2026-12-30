@@ -9,12 +9,21 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { DEFAULT_CHANDELIER_PARAMS } from "@/lib/chandelier"
 import { DEFAULT_DONCHIAN_PARAMS } from "@/lib/donchian"
 import { formatPct, formatPrice } from "@/lib/format"
 import { DEFAULT_RSI_PARAMS } from "@/lib/rsi"
 import { DEFAULT_PARAMS } from "@/lib/strategy"
 import { DEFAULT_SWEEP_PARAMS } from "@/lib/sweep"
-import type { DonchianParams, RsiParams, StrategyId, StrategyParams, SweepParams, TradeSummary } from "@/lib/types"
+import type {
+  ChandelierParams,
+  DonchianParams,
+  RsiParams,
+  StrategyId,
+  StrategyParams,
+  SweepParams,
+  TradeSummary,
+} from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const DEMOS = ["AAPL", "0700.HK"] as const
@@ -144,16 +153,26 @@ function sameRsi(a: RsiParams, b: RsiParams): boolean {
   )
 }
 
+function sameChandelier(a: ChandelierParams, b: ChandelierParams): boolean {
+  return (
+    a.breakoutLookback === b.breakoutLookback &&
+    a.atrPeriod === b.atrPeriod &&
+    a.stopMultiplier === b.stopMultiplier
+  )
+}
+
 function atDefaults(
   strategy: StrategyId,
   emaParams: StrategyParams,
   sweepParams: SweepParams,
   donchianParams: DonchianParams,
   rsiParams: RsiParams,
+  chandelierParams: ChandelierParams,
 ): boolean {
   if (strategy === "sweep") return sameSweep(sweepParams, DEFAULT_SWEEP_PARAMS)
   if (strategy === "donchian") return sameDonchian(donchianParams, DEFAULT_DONCHIAN_PARAMS)
   if (strategy === "rsi") return sameRsi(rsiParams, DEFAULT_RSI_PARAMS)
+  if (strategy === "chandelier") return sameChandelier(chandelierParams, DEFAULT_CHANDELIER_PARAMS)
   return sameParams(emaParams, DEFAULT_PARAMS)
 }
 
@@ -215,6 +234,17 @@ export function StrategySwitch({
       >
         RSI reclaim
       </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={strategy === "chandelier" ? "default" : "outline"}
+        aria-pressed={strategy === "chandelier"}
+        data-testid={labelled ? "strategy-chandelier" : undefined}
+        onClick={() => onStrategy("chandelier")}
+        className="col-span-2"
+      >
+        Chandelier exit
+      </Button>
     </div>
   )
 }
@@ -228,6 +258,7 @@ export function SidePanel({
   sweepParams,
   donchianParams,
   rsiParams,
+  chandelierParams,
   summary,
   currency,
   notice,
@@ -239,6 +270,7 @@ export function SidePanel({
   onSweepParams,
   onDonchianParams,
   onRsiParams,
+  onChandelierParams,
   onReset,
 }: {
   draft: string
@@ -249,6 +281,7 @@ export function SidePanel({
   sweepParams: SweepParams
   donchianParams: DonchianParams
   rsiParams: RsiParams
+  chandelierParams: ChandelierParams
   summary: TradeSummary | null
   currency: string
   notice: string | null
@@ -260,6 +293,7 @@ export function SidePanel({
   onSweepParams: (patch: Partial<SweepParams>) => void
   onDonchianParams: (patch: Partial<DonchianParams>) => void
   onRsiParams: (patch: Partial<RsiParams>) => void
+  onChandelierParams: (patch: Partial<ChandelierParams>) => void
   onReset: () => void
 }) {
   const winRate = summary?.winRate == null ? "—" : `${Math.round(summary.winRate * 100)}%`
@@ -318,13 +352,43 @@ export function SidePanel({
             size="sm"
             variant="ghost"
             onClick={onReset}
-            disabled={atDefaults(strategy, emaParams, sweepParams, donchianParams, rsiParams)}
+            disabled={atDefaults(strategy, emaParams, sweepParams, donchianParams, rsiParams, chandelierParams)}
           >
             Reset
           </Button>
         </div>
         <StrategySwitch strategy={strategy} onStrategy={onStrategy} labelled className="mt-4" />
-        {strategy === "donchian" ? (
+        {strategy === "chandelier" ? (
+          <div className="mt-4 space-y-4">
+            <Field
+              id="chandelier-lookback"
+              label="Breakout lookback"
+              value={chandelierParams.breakoutLookback}
+              min={2}
+              max={120}
+              step={1}
+              onChange={(value) => onChandelierParams({ breakoutLookback: value })}
+            />
+            <Field
+              id="chandelier-atr"
+              label="ATR period"
+              value={chandelierParams.atrPeriod}
+              min={2}
+              max={50}
+              step={1}
+              onChange={(value) => onChandelierParams({ atrPeriod: value })}
+            />
+            <Field
+              id="chandelier-stop"
+              label="Stop × ATR"
+              value={chandelierParams.stopMultiplier}
+              min={0.5}
+              max={6}
+              step={0.1}
+              onChange={(value) => onChandelierParams({ stopMultiplier: value })}
+            />
+          </div>
+        ) : strategy === "donchian" ? (
           <div className="mt-4 space-y-4">
             <Field
               id="channel-lookback"
@@ -527,7 +591,15 @@ export function SidePanel({
           </div>
         )}
         <Separator className="my-4" />
-        {strategy === "donchian" ? (
+        {strategy === "chandelier" ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Le Beau’s Chandelier Exit (long-only). When the close breaks strictly above the prior{" "}
+            {chandelierParams.breakoutLookback}-session high, buy at the next session’s open. Set the trailing stop at
+            the highest high since entry − {chandelierParams.stopMultiplier.toFixed(1)}×ATR(
+            {chandelierParams.atrPeriod}), and only ever move it up. When the close finishes strictly below that stop,
+            sell at the next session’s open. No fixed target.
+          </p>
+        ) : strategy === "donchian" ? (
           <p className="text-xs leading-relaxed text-muted-foreground">
             Buy when the close finishes strictly above the prior {donchianParams.channelLookback}-session high and
             volume is at least {donchianParams.volumeMultiple.toFixed(1)}× the prior{" "}
@@ -582,7 +654,9 @@ export function SidePanel({
             <TooltipContent>
               {strategy === "ema"
                 ? "A win is a closed signal whose exit close is above the entry close. The open signal, if any, is marked unrealized and left out of the win rate."
-                : "A win is a closed long whose exit close is above the entry, or a closed short whose exit close is below the entry. The open signal is unrealized and left out of the win rate."}
+                : strategy === "chandelier"
+                  ? "A win is a closed long whose next-open exit price is above the next-open entry price. The open trade, if any, is marked unrealized and left out of the win rate."
+                  : "A win is a closed long whose exit close is above the entry, or a closed short whose exit close is below the entry. The open signal is unrealized and left out of the win rate."}
             </TooltipContent>
           </Tooltip>
         </div>
@@ -600,7 +674,7 @@ export function SidePanel({
           <Stat
             label="Avg return"
             value={summary?.avgReturn == null ? "—" : formatPct(summary.avgReturn)}
-            detail="Closed, close to close"
+            detail={strategy === "chandelier" ? "Closed, open to open" : "Closed, close to close"}
           />
         </div>
         {summary?.open && summary.unrealized != null ? (
@@ -609,14 +683,14 @@ export function SidePanel({
               {summary.open.direction === "short" ? "Short" : "Long"}
             </Badge>
             Unrealized {formatPct(summary.unrealized)} from {formatPrice(summary.open.entryPrice, currency)} on the
-            entry close.
+            {strategy === "chandelier" ? " entry open." : " entry close."}
           </p>
         ) : summary ? (
           <p className="mt-4 text-xs text-muted-foreground">
             Flat. Waiting for the next{" "}
             {strategy === "sweep"
               ? "fresh sweep"
-              : strategy === "donchian"
+              : strategy === "donchian" || strategy === "chandelier"
                 ? "fresh breakout"
                 : strategy === "rsi"
                   ? "fresh reclaim"

@@ -32,7 +32,7 @@ export function TradeBlotter({
   strategy: StrategyId
   emptyMessage?: string
 }) {
-  const directional = strategy !== "ema"
+  const directional = strategy !== "ema" && strategy !== "chandelier"
   const empty =
     emptyMessage ??
     (strategy === "sweep"
@@ -41,14 +41,18 @@ export function TradeBlotter({
         ? "No volume-confirmed Donchian breakout in this window. The close has to finish strictly beyond the prior channel, on at least the volume multiple."
         : strategy === "rsi"
           ? "No RSI reclaim in this window. RSI has to finish a session at or beyond the line, then close back through it."
-          : "No fresh crossover in this window. The fast EMA has to finish a session at or below the slow EMA, then close above it.")
+          : strategy === "chandelier"
+            ? "No Chandelier exit breakout in this window. The close has to finish strictly above the prior breakout high, with a following session open to enter."
+            : "No fresh crossover in this window. The fast EMA has to finish a session at or below the slow EMA, then close above it.")
   return (
     <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border px-4 py-3">
         <div>
           <h2 className="text-sm font-medium">Trade blotter</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Click a row to draw that trade’s stop and target. Returns use the signal closes, not a fill simulator.
+            {strategy === "chandelier"
+              ? "Click a row to focus that trade and its trailing Chandelier stop. Entries and exits fill at the next session’s open."
+              : "Click a row to draw that trade’s stop and target. Returns use the signal closes, not a fill simulator."}
           </p>
         </div>
       </div>
@@ -60,7 +64,9 @@ export function TradeBlotter({
             <caption className="sr-only">
               {directional
                 ? "Signal trades with side, entry, exit, stop, target, and close-to-close return."
-                : "Signal trades with entry, exit, reason, stop, target, and close-to-close return."}
+                : strategy === "chandelier"
+                  ? "Chandelier exit trades with next-open entry, next-open exit, trailing stop, and return."
+                  : "Signal trades with entry, exit, reason, stop, target, and close-to-close return."}
             </caption>
             <thead>
               <tr className="text-left text-[11px] tracking-[0.12em] text-muted-foreground uppercase">
@@ -153,7 +159,7 @@ export function TradeBlotter({
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-stop">{formatPrice(trade.stop, currency)}</td>
                     <td className="px-3 py-2.5 text-right font-mono text-target">
-                      {formatPrice(trade.target, currency)}
+                      {Number.isFinite(trade.target) ? formatPrice(trade.target, currency) : "—"}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-xs">
                       {trade.exitDate ? formatDate(trade.exitDate) : "—"}

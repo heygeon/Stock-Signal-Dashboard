@@ -16,6 +16,7 @@ export type ChartModel = {
   rsiPeriod: number
   rsiOversold: number
   rsiOverbought: number
+  breakoutLookback: number
   rangeMode: RangeMode
   focus: Trade | null
   strategy: StrategyId
@@ -156,14 +157,31 @@ function Legend({ model }: { model: ChartModel }) {
           RSI {model.rsiPeriod} · {model.rsiOversold}/{model.rsiOverbought}
         </span>
       ) : null}
+      {model.strategy === "chandelier" ? (
+        <>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded-full bg-ema-slow" />
+            High {model.breakoutLookback}
+            {channelHigh != null ? (
+              <span className="font-mono text-muted-foreground">{formatNumber(channelHigh)}</span>
+            ) : null}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded-full bg-swept" />
+            Chandelier stop
+          </span>
+        </>
+      ) : null}
       <span className="inline-flex items-center gap-1.5">
         <span className="h-px w-4 border-t border-dashed border-stop" />
         Stop
       </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-px w-4 border-t border-dashed border-target" />
-        Target
-      </span>
+      {model.strategy !== "chandelier" ? (
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-px w-4 border-t border-dashed border-target" />
+          Target
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -234,6 +252,14 @@ export function PriceChart({ model }: { model: ChartModel }) {
           lastValueVisible: true,
           crosshairMarkerVisible: false,
         })
+        const chandelier = chart.addSeries(lc.LineSeries, {
+          color: COLORS.swept,
+          lineWidth: 2,
+          lineType: lc.LineType.WithSteps,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          crosshairMarkerVisible: false,
+        })
         const markers = lc.createSeriesMarkers(candles, [])
         let stopLine: ReturnType<typeof candles.createPriceLine> | null = null
         let targetLine: ReturnType<typeof candles.createPriceLine> | null = null
@@ -251,13 +277,24 @@ export function PriceChart({ model }: { model: ChartModel }) {
           })
           const showEma = current.strategy === "ema"
           const showChannel = current.strategy === "donchian"
+          const showChandelier = current.strategy === "chandelier"
           fast.applyOptions({
             title: showEma ? `EMA ${current.fastPeriod}` : showChannel ? `Low ${current.channelLookback}` : "",
             visible: showEma || showChannel,
           })
           slow.applyOptions({
-            title: showEma ? `EMA ${current.slowPeriod}` : showChannel ? `High ${current.channelLookback}` : "",
-            visible: showEma || showChannel,
+            title: showEma
+              ? `EMA ${current.slowPeriod}`
+              : showChannel
+                ? `High ${current.channelLookback}`
+                : showChandelier
+                  ? `High ${current.breakoutLookback}`
+                  : "",
+            visible: showEma || showChannel || showChandelier,
+          })
+          chandelier.applyOptions({
+            title: showChandelier ? "Chandelier" : "",
+            visible: showChandelier,
           })
           candles.setData(
             current.bars.map((bar) => ({
@@ -277,8 +314,13 @@ export function PriceChart({ model }: { model: ChartModel }) {
             showEma ? points((bar) => bar.emaFast) : showChannel ? points((bar) => bar.channelLow) : [],
           )
           slow.setData(
-            showEma ? points((bar) => bar.emaSlow) : showChannel ? points((bar) => bar.channelHigh) : [],
+            showEma
+              ? points((bar) => bar.emaSlow)
+              : showChannel || showChandelier
+                ? points((bar) => bar.channelHigh)
+                : [],
           )
+          chandelier.setData(showChandelier ? points((bar) => bar.chandelierStop) : [])
           markers.setMarkers(
             current.markers
               .slice()
@@ -323,7 +365,7 @@ export function PriceChart({ model }: { model: ChartModel }) {
               axisLabelTextColor: COLORS.labelInk,
             })
           }
-          if (levels && Number.isFinite(levels.stop) && Number.isFinite(levels.target)) {
+          if (levels && Number.isFinite(levels.stop)) {
             stopLine = candles.createPriceLine({
               price: levels.stop,
               color: COLORS.stop,
@@ -333,6 +375,8 @@ export function PriceChart({ model }: { model: ChartModel }) {
               title: "Stop",
               axisLabelTextColor: COLORS.labelInk,
             })
+          }
+          if (levels && Number.isFinite(levels.target)) {
             targetLine = candles.createPriceLine({
               price: levels.target,
               color: COLORS.target,
